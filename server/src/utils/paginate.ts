@@ -14,12 +14,19 @@ interface PaginateOptions {
  * skip/limit/count math per controller. Clamps pageSize to MAX_PAGE_SIZE
  * so a client can never force an unbounded full-collection fetch
  * (CLAUDE.md §60 performance rule).
+ *
+ * `TResult` (the lean shape returned to the caller) is kept separate from
+ * `TDoc` (mongoose's model document type) because a model's inferred
+ * document type is the *hydrated* document, while `.lean()` yields plain
+ * objects — forcing the two to be identical fights mongoose's own generics
+ * for no benefit. Callers pass the model and annotate the result type, e.g.
+ * `paginate<ProductDoc>(Product, filter, opts)`.
  */
-export async function paginate<T>(
-  model: Model<T>,
-  filter: FilterQuery<T>,
+export async function paginate<TResult, TDoc = TResult>(
+  model: Model<TDoc>,
+  filter: FilterQuery<TDoc>,
   options: PaginateOptions = {},
-): Promise<PaginatedResult<T>> {
+): Promise<PaginatedResult<TResult>> {
   const page = Math.max(Number(options.page) || DEFAULT_PAGE, 1);
   const pageSize = Math.min(
     Math.max(Number(options.pageSize) || DEFAULT_PAGE_SIZE, 1),
