@@ -1,0 +1,21 @@
+{
+  "name": "dreamora-collections",
+  "private": true,
+  "description": "Root workspace for Dreamora Collections (server, admin, client, shared). No application dependencies live here - see each package's own package.json.",
+  "scripts": {
+    "dev:server": "pnpm --filter @dreamora/server dev",
+    "dev:admin": "pnpm --filter @dreamora/admin dev",
+    "dev:client": "pnpm --filter @dreamora/client dev",
+    "build:shared": "pnpm --filter @dreamora/shared build",
+    "build:server": "pnpm --filter @dreamora/server build",
+    "build:admin": "pnpm --filter @dreamora/admin build",
+    "build:client": "pnpm --filter @dreamora/client build",
+    "build:all": "pnpm -r build",
+    "lint:all": "pnpm -r lint",
+    "typecheck:all": "pnpm -r typecheck"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@9.7.0"
+}
