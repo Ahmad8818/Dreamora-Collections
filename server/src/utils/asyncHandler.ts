@@ -1,5 +1,4 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import type { ParamsDictionary, Query } from 'express-serve-static-core';
 
 /**
  * Wraps an async controller so a rejected promise is forwarded to Express's
@@ -13,12 +12,19 @@ import type { ParamsDictionary, Query } from 'express-serve-static-core';
  * route matches exactly. Without the generics the wrapper would widen every
  * controller back to `ParamsDictionary` and `req.params.id` would be
  * `string | undefined`.
+ *
+ * The generic defaults mirror Express's own (`ParamsDictionary` is an alias
+ * for `Record<string, string>`) but are effectively cosmetic: every
+ * controller annotates its `req`, so P/ResBody/ReqBody/ReqQuery are always
+ * inferred from the call site. Defining them locally avoids importing from
+ * `express-serve-static-core`, which pnpm does not expose as a directly
+ * resolvable module.
  */
 export function asyncHandler<
-  P = ParamsDictionary,
+  P = Record<string, string>,
   ResBody = unknown,
   ReqBody = unknown,
-  ReqQuery = Query,
+  ReqQuery = Record<string, unknown>,
 >(
   fn: (
     req: Request<P, ResBody, ReqBody, ReqQuery>,

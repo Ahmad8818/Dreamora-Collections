@@ -5,10 +5,13 @@ import react from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
 
 export default tseslint.config(
+  // Global ignore — build output is never linted. Must be its own config
+  // object; combined with `rules`/`plugins` the ignore would only scope to
+  // that block and leave dist/ (minified bundles) linted by the base configs.
+  { ignores: ['dist/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    ignores: ['dist/**'],
     plugins: { react, 'react-hooks': reactHooks },
     settings: { react: { version: 'detect' } },
     rules: {

@@ -8,7 +8,7 @@ import type {
   ProductSort,
   PaginatedResult,
 } from '@dreamora/shared';
-import { Product, type ProductDoc } from '../models/Product.model.js';
+import { Product, type ProductAttrs } from '../models/Product.model.js';
 import { ProductVariant } from '../models/ProductVariant.model.js';
 import { Category } from '../models/Category.model.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -61,7 +61,7 @@ function emptyResult<T>(query: {
 // ── Public reads ────────────────────────────────────────────────────────
 
 export async function listPublicProducts(query: PublicProductQuery) {
-  const filter: FilterQuery<ProductDoc> = { isActive: true };
+  const filter: FilterQuery<ProductAttrs> = { isActive: true };
 
   if (query.category) {
     const categoryId = await resolveCategoryId(query.category);
@@ -81,7 +81,7 @@ export async function listPublicProducts(query: PublicProductQuery) {
     filter.$or = [{ name: rx }, { tags: rx }];
   }
 
-  return paginate<ProductDoc>(Product, filter, {
+  return paginate<ProductAttrs>(Product, filter, {
     page: query.page,
     pageSize: query.pageSize,
     sort: SORT_MAP[query.sort ?? 'newest'],
@@ -105,7 +105,7 @@ export async function getPublicProductBySlug(slug: string) {
 // ── Admin reads ───────────────────────────────────────────────────────
 
 export async function listAdminProducts(query: AdminProductQuery) {
-  const filter: FilterQuery<ProductDoc> = {};
+  const filter: FilterQuery<ProductAttrs> = {};
 
   if (query.category) {
     const categoryId = await resolveCategoryId(query.category);
@@ -121,7 +121,7 @@ export async function listAdminProducts(query: AdminProductQuery) {
     filter.$or = [{ name: rx }, { tags: rx }];
   }
 
-  return paginate<ProductDoc>(Product, filter, {
+  return paginate<ProductAttrs>(Product, filter, {
     page: query.page,
     pageSize: query.pageSize,
     sort: SORT_MAP[query.sort ?? 'newest'],
@@ -201,7 +201,9 @@ export async function updateProduct(id: string, input: UpdateProductInput) {
   // Note: changing variantGroups does not retroactively re-validate existing
   // variants — new/edited variants are checked against the current groups at
   // write time (see variant.service.ts). Documented in DOCS/VARIANT_SYSTEM.md.
-  if (input.variantGroups !== undefined) product.variantGroups = input.variantGroups;
+  if (input.variantGroups !== undefined) {
+    product.variantGroups = input.variantGroups as unknown as typeof product.variantGroups;
+  }
   if (input.isActive !== undefined) product.isActive = input.isActive;
   if (input.seo !== undefined) product.seo = input.seo;
 

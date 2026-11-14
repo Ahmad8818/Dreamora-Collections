@@ -8,9 +8,9 @@ these keys with placeholder values.
 
 | Variable | Purpose |
 |---|---|
-| `NODE_ENV` | `development` \| `production` |
+| `NODE_ENV` | `development` \| `production` \| `test`. `test` disables the checkout rate limiter (`checkoutLimiter`) so the E2E suite is deterministic and re-runnable — never set it in a real deployment |
 | `PORT` | Port the Express server listens on |
-| `MONGO_URI` | MongoDB connection string |
+| `MONGO_URI` | MongoDB connection string. **Checkout uses multi-document transactions, which require a replica set** (MongoDB Atlas satisfies this; a standalone `mongod` — like the `localhost` string in `.env.example` — does not, and order creation/cancel will fail there). See `DOCS/TROUBLESHOOTING.md` |
 | `JWT_ACCESS_SECRET` | Signs short-lived access tokens |
 | `JWT_ACCESS_EXPIRES_IN` | e.g. `15m` |
 | `JWT_REFRESH_SECRET` | Signs refresh tokens |

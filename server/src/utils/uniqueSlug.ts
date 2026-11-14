@@ -23,7 +23,6 @@ export async function generateUniqueSlug<T>(
     const filter: Record<string, unknown> = { slug: candidate };
     if (excludeId) filter._id = { $ne: excludeId };
 
-    // eslint-disable-next-line no-await-in-loop
     const exists = await model.exists(filter as FilterQuery<T>);
     if (!exists) return candidate;
 

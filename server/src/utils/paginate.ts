@@ -15,18 +15,16 @@ interface PaginateOptions {
  * so a client can never force an unbounded full-collection fetch
  * (CLAUDE.md §60 performance rule).
  *
- * `TResult` (the lean shape returned to the caller) is kept separate from
- * `TDoc` (mongoose's model document type) because a model's inferred
- * document type is the *hydrated* document, while `.lean()` yields plain
- * objects — forcing the two to be identical fights mongoose's own generics
- * for no benefit. Callers pass the model and annotate the result type, e.g.
- * `paginate<ProductDoc>(Product, filter, opts)`.
+ * `T` should be the model's *raw* document type (mongoose infers a model's
+ * type param from its schema, so `Model<RawDocType>` is what the model
+ * actually is). `.lean()` returns plain objects of that shape, which is why
+ * the result is annotated `PaginatedResult<T>`.
  */
-export async function paginate<TResult, TDoc = TResult>(
-  model: Model<TDoc>,
-  filter: FilterQuery<TDoc>,
+export async function paginate<T>(
+  model: Model<T>,
+  filter: FilterQuery<T>,
   options: PaginateOptions = {},
-): Promise<PaginatedResult<TResult>> {
+): Promise<PaginatedResult<T>> {
   const page = Math.max(Number(options.page) || DEFAULT_PAGE, 1);
   const pageSize = Math.min(
     Math.max(Number(options.pageSize) || DEFAULT_PAGE_SIZE, 1),

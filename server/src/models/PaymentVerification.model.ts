@@ -1,4 +1,5 @@
 import { Schema, model, type InferSchemaType, type HydratedDocument } from 'mongoose';
+import { PAYMENT_VERIFICATION_STATUS } from '@dreamora/shared';
 import { toJSONPlugin, baseSchemaOptions } from '../utils/mongooseHelpers.js';
 
 /**
@@ -17,8 +18,8 @@ const paymentVerificationSchema = new Schema(
 
     status: {
       type: String,
-      enum: ['PENDING', 'VERIFIED', 'REJECTED'],
-      default: 'PENDING',
+      enum: Object.values(PAYMENT_VERIFICATION_STATUS),
+      default: PAYMENT_VERIFICATION_STATUS.PENDING,
     },
     verifiedAt: { type: Date },
     adminNote: { type: String, trim: true },

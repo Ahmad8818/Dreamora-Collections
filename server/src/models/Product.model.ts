@@ -65,4 +65,6 @@ productSchema.index({ name: 'text', description: 'text', tags: 'text' });
 productSchema.plugin(toJSONPlugin);
 
 export type ProductDoc = HydratedDocument<InferSchemaType<typeof productSchema>>;
+/** Plain (lean) shape of a Product — what `.find().lean()` / pagination returns. */
+export type ProductAttrs = InferSchemaType<typeof productSchema>;
 export const Product = model('Product', productSchema);

@@ -118,7 +118,6 @@ async function generateSku(productName: string, normalized: AttrLike[]): Promise
   let candidate = base;
   let suffix = 2;
   // Sequential by necessity — each candidate depends on the previous check.
-  // eslint-disable-next-line no-await-in-loop
   while (await ProductVariant.exists({ sku: candidate })) {
     candidate = `${base}-${suffix}`;
     suffix += 1;

@@ -359,11 +359,11 @@ Phase 0  — Project Planning & Documentation        Status: COMPLETED   Complet
 Phase 1  — Project Foundation                       Status: COMPLETED   Completed On: 2026-08-14
 Phase 2  — Backend Database & Core Architecture      Status: COMPLETED   Completed On: 2026-08-14
 Phase 3  — Authentication & User System              Status: COMPLETED   Completed On: 2026-08-15
-Phase 4  — Catalog System (backend)                  Status: [ ] Not Started
-Phase 5  — Admin Catalog Management                  Status: [ ] Not Started
-Phase 6  — Shipping & Payment Configuration           Status: [ ] Not Started
-Phase 7  — Cart & Checkout Backend                    Status: [ ] Not Started
-Phase 8  — Client Shopping Experience                 Status: [ ] Not Started
+Phase 4  — Catalog System (backend)                  Status: COMPLETED   Completed On: 2026-08-19
+Phase 5  — Admin Catalog Management                  Status: COMPLETED   Completed On: 2026-08-20
+Phase 6  — Shipping & Payment Configuration           Status: COMPLETED   Completed On: 2026-08-21
+Phase 7  — Cart & Checkout Backend                    Status: COMPLETED   Completed On: 2026-08-21
+Phase 8  — Client Shopping Experience                 Status: COMPLETED   Completed On: 2026-08-22
 Phase 9  — Client Checkout & Customer Account          Status: [ ] Not Started
 Phase 10 — Admin Orders & Payments                    Status: [ ] Not Started
 Phase 11 — Order Tracking & Reviews                    Status: [ ] Not Started
@@ -600,6 +600,496 @@ environment.
 
 Not built yet: no catalog, no cart/checkout, no orders. That begins in
 Phase 4.
+
+---
+
+### Phase 4 — Catalog System (backend)
+**Status: COMPLETED — 2026-08-19**
+
+Created:
+- **`packages/shared`**: `validations/catalog.validation.ts` (create/update
+  schemas for category, product, variant; `publicProductQuerySchema`/
+  `adminProductQuerySchema`/`variantListQuerySchema`; `reorderCategoriesSchema`;
+  `idParamSchema`/`slugParamSchema` — variant groups capped at 6, values
+  unique per group, `compareAtPrice > price` refine) and `types/catalog.ts`
+  (`Category`, `Product`, `ProductVariant`, their input/query types) — the
+  authoritative contract reused by server writes and, later, admin forms.
+  Both exported from the barrel.
+- **`server` upload**: `services/upload.service.ts` (single reusable
+  Cloudinary service — folder allowlist
+  `products/categories/variants/hero/payment/reviews`, streams the in-memory
+  buffer, persists only `secure_url`, fails loudly if `CLOUDINARY_*` is
+  unset, best-effort `deleteImage`), `controllers/upload.controller.ts`,
+  `routes/admin.upload.route.ts` → `POST /api/admin/uploads/image`.
+- **`server` category**: `services/category.service.ts` +
+  `controllers/category.controller.ts` + public `routes/category.route.ts`
+  (`GET /api/categories`, `GET /api/categories/:slug`) + admin
+  `routes/admin.category.route.ts` (list/create/reorder/get/update/delete).
+  Public = active only, display-ordered; admin = all. Delete blocked with 409
+  while products are still assigned; slug never silently re-slugged on rename.
+- **`server` product**: `services/product.service.ts` +
+  `controllers/product.controller.ts` + public `routes/product.route.ts`
+  (`GET /api/products` with category/price/search/sort filters,
+  `GET /api/products/:slug` with embedded active variants + populated
+  category) + admin `routes/admin.product.route.ts`. Category existence
+  validated on write; delete cascades to variants; `startingPrice` starts
+  null and is a denormalized cache.
+- **`server` variant**: `services/variant.service.ts` +
+  `controllers/variant.controller.ts` + admin `routes/admin.variant.route.ts`
+  (product-scoped list, create, update, delete). Dynamic variant-group
+  validation + canonical-casing normalization, order-independent combination
+  uniqueness (409), auto SKU generation, `compareAtPrice > price` invariant
+  re-checked on merged update state, and `recomputeProductStartingPrice` on
+  every create/update/delete.
+- `utils/uniqueSlug.ts` (`generateUniqueSlug` — appends a numeric suffix
+  until the slug is free) and `utils/serialize.ts` (see bug #2 below).
+- `routes/index.ts` updated: public `/categories` + `/products` mounted; the
+  **entire `/api/admin` namespace guarded once** by `authenticate` +
+  `authorizeRoles('admin')`, so `/admin/categories`, `/admin/products`,
+  `/admin/variants`, `/admin/uploads` never repeat the guard.
+- Docs: `DOCS/PRODUCT_SYSTEM.md`, `DOCS/VARIANT_SYSTEM.md`,
+  `DOCS/INVENTORY.md` filled in; `DOCS/API_DOCUMENTATION.md` catalog section
+  added; `DOCS/TROUBLESHOOTING.md` populated with the two bugs + the
+  tsx-vs-Node lesson.
+
+Architecture/implementation decisions made this phase:
+- Variant `attributes` are validated against the owning product's *current*
+  `variantGroups` at write time and stored in the product's canonical casing;
+  changing `variantGroups` is deliberately **not** retroactive to existing
+  variants (a bulk rewrite would be surprising/lossy).
+- `startingPrice` is a denormalized cache of the lowest **active** variant
+  price (or null), recomputed on every variant change — listing pages never
+  join every variant. Variant docs stay the source of truth.
+- Deleting a category with assigned products is refused (409) rather than
+  orphaning them; deleting a product cascades to its variants but never
+  touches historical orders (which hold snapshots).
+- The `/api/admin` guard lives in one place (`routes/index.ts`), not repeated
+  per route — one place to get authorization right.
+
+Verification performed — **the first real run of the compiled server against
+a live MongoDB** (the local check Phases 1–3 had explicitly deferred):
+`typecheck:all` 4/4, `lint:all` 4/4, `build:server` clean; admin seed +
+login work; a 29-check end-to-end script (category/product/variant CRUD, all
+dynamic-variant rule guards, startingPrice recompute on create *and* delete,
+public reads, admin auth guard, cascade cleanup) passes **29/29**; raw wire
+JSON confirmed free of `_id`/`__v`; dev DB left clean. Two production-only
+bugs were found and fixed (both green under typecheck/build/lint and
+`pnpm dev`, both broken only on the compiled path):
+- **Bug 1 — production boot crash (`ERR_IMPORT_ATTRIBUTE_MISSING`):**
+  `disposable-email-domains` (a JSON `main`) needs `with { type: 'json' }`
+  under pure Node ESM; `tsx`/esbuild had hidden it. Fixed in
+  `utils/disposableEmail.ts`.
+- **Bug 2 — API contract drift (`_id`/`__v` on reads vs `id` on writes):**
+  `.lean()` read paths bypass the model's `toJSON` transform. Added
+  `utils/serialize.ts` and applied it at the single `sendSuccess` choke point
+  so every response — list, detail, write, populated ref, embedded subdoc —
+  emits `{ id }`.
+
+Not built yet (per phase discipline): the admin catalog **UI** is Phase 5,
+the storefront that reads these endpoints is Phase 8, and cart/checkout/order
+creation (with order-time stock re-validation + atomic decrement) is Phase 7.
+
+---
+
+### Phase 5 — Admin Catalog Management (UI)
+**Status: COMPLETED — 2026-08-20**
+
+Built the real admin app on top of the Phase 4 catalog API (the admin was
+previously just the Phase 1 scaffold). Layout decision confirmed with the user:
+a clean, on-brand navy-sidebar + topbar + content shell now, refined against
+the original mockup later; the sidebar shows the **full** documented module
+list with Phase-5 modules active and all later modules visible but disabled
+("Soon").
+
+Created:
+- **Auth / session** (`admin/src/features/auth/AuthContext.tsx`,
+  `pages/Login.tsx`, `routes/RequireAdmin.tsx`, `lib/{axios,authToken,http}.ts`):
+  in-memory access token (never persisted to storage), the httpOnly signed
+  refresh cookie sent automatically via `withCredentials`, an axios request
+  interceptor attaching `Bearer`, a response interceptor doing **single-flight**
+  `401 → POST /auth/refresh → retry`, a silent refresh on app mount (splash
+  while pending) so a reload keeps the session, and logout. The login endpoint
+  is shared with customers, so the admin app adds a client-side
+  `role === 'admin'` gate — but the **server remains the authority**: the whole
+  `/api/admin` namespace is already guarded by `authenticate` +
+  `authorizeRoles('admin')` (Phase 4).
+- **App shell** (`components/layout/{AdminShell,Sidebar,Topbar}.tsx`): navy
+  sidebar with gold wordmark, `lucide-react` icons, `NavLink` active states,
+  the full module list (Dashboard/Categories/Products active; Orders, Payments,
+  Shipping, Deals, Hero, Top Bar, Customers, Reviews, Settings shown as muted
+  "Soon"), topbar with admin name + logout, responsive `framer-motion` drawer
+  under `md`.
+- **Shared component library** (`components/common/`, one definition each,
+  imported everywhere per §5): Button, Input, Textarea, Select, FormField,
+  Card, PageHeader, Table, Pagination, StatusPill, EmptyState, Spinner,
+  Skeleton, Modal, ConfirmDialog, TagInput, ImageUploader, and a Toast system
+  (`ToastProvider` + `useToast`, no third-party lib).
+- **API layer** (`lib/{queryKeys,apiError}.ts`, `hooks/use*Api.ts`): central
+  query-key factory, `normalizeApiError` (server envelope → display message +
+  field errors for slug/SKU 409s), typed http helpers, and TanStack Query hooks
+  for categories, products, variants, and image upload — all typed with the
+  shared `@dreamora/shared` types/inputs.
+- **Categories module**: table + up/down reorder (`reorderCategoriesSchema`,
+  no drag-drop dependency) + modal CRUD form (shared Zod schemas); the
+  delete-409 ("products still assigned") surfaced verbatim.
+- **Products module**: list with server-side search/category/status/sort
+  filters + pagination (`keepPreviousData`), and a create/edit page with a
+  VariantGroups editor (max 6 groups), multi-image upload, and SEO fields;
+  create → navigate to edit so variants can be added; slug 409 mapped onto the
+  field.
+- **Variants** (inside the product editor): dynamic per-group attribute selects
+  driven by the product's `variantGroups`; price/compareAtPrice/stock/
+  lowStockThreshold/weight/SKU/images; duplicate-combination 409 + bad-attribute
+  400 surfaced cleanly; low/out-of-stock pills; every write invalidates the
+  product so the server-recomputed `startingPrice` refreshes.
+- **Dashboard**: honest minimal landing — real category/product counts + quick
+  links, **no fabricated** order/revenue metrics (those come with the real
+  aggregation queries in later phases).
+- Deps/config: added `@hookform/resolvers`, loaded brand fonts (Playfair
+  Display + Inter) in `admin/index.html`, mounted `QueryClientProvider` + Auth +
+  Toast providers, removed the Phase-1 `BootCheck` route.
+- Docs: `DOCS/ADMIN_PANEL.md` filled in (module map + per-screen API + auth
+  flow); `DOCS/CHANGELOG.md` + `DOCS/DEVELOPMENT_PHASES.md` updated.
+
+Architecture/implementation decisions made this phase:
+- Access token lives **only in memory**; the refresh token is the only
+  credential in a cookie. A page reload intentionally relies on a silent
+  refresh to restore the session rather than persisting a token anywhere
+  readable by JS.
+- The customer-shared login endpoint means the admin app must gate on role
+  client-side for UX, but that gate is **never** the security boundary — the
+  server enforces `admin` on every `/api/admin` route regardless.
+- Reorder uses explicit up/down buttons posting `[{id,sortOrder}]` rather than
+  adding a drag-and-drop library — fewer dependencies, and it matches the
+  existing `reorderCategoriesSchema` exactly.
+- Variant mutations invalidate the product and product-list query keys (not
+  just the variant list) because `startingPrice` is recomputed server-side from
+  active variants — otherwise the list would show a stale price.
+
+Verification performed — the static gate (mirroring the Phase 4 lesson that a
+passing dev server ≠ a passing build) is green: `build:shared`, admin
+`typecheck`, `lint` (`--max-warnings=0`), and `build` (`tsc --noEmit` +
+`vite build`) all clean on 2026-08-20. Full **live E2E through the UI** against
+the compiled server + live MongoDB passed: admin login with the customer being
+rejected at the client gate, mid-session reload keeping the session via silent
+refresh, logout; category CRUD + reorder + the delete-409 guard; product create
+with two variant groups + image upload + list filter/search/sort/paginate;
+variant create with dynamic attribute selects, duplicate-combination 409,
+low-stock pill, and server-side `startingPrice` recompute. After E2E the real
+admin password was restored via `pnpm --filter @dreamora/server seed:admin`
+(verified with an API login) and **all test data was removed** from the DB —
+the catalog is empty and only the real admin account remains (no dummy data,
+per §1). One non-blocking note: the admin production JS bundle is ~575 kB (one
+chunk > 500 kB); Vite's code-splitting advisory is deferred to Phase 14.
+
+Not built yet (per phase discipline): shipping/payment **configuration**
+(Phase 6), cart/checkout/order creation (Phase 7), the storefront (Phase 8),
+and the admin Orders/Payments/Shipping/Deals/Hero/Reviews modules + real
+dashboard metrics (Phases 6, 10–13).
+
+---
+
+### Phase 6 — Shipping & Payment Configuration
+**Status: COMPLETED — 2026-08-21**
+
+Full-stack (backend + admin UI). Configures *how much shipping costs* and
+*which payment methods exist* — it does not yet apply either to an order
+(that is checkout, Phase 7) or run the manual payment-verification flow (that
+is Phase 10).
+
+Created:
+- **`packages/shared`**: `validations/shipping.validation.ts`
+  (`updateShippingSettingsSchema`, `create/updateShippingRuleSchema`,
+  `shippingQuoteQuerySchema` — `city` trimmed + lowercased so lookups are
+  case-insensitive without a collation, `charge` bounded `0…1,000,000`) and
+  `types/shipping.ts` (`ShippingSettings`, `ShippingRule`, `ShippingQuote`);
+  `validations/payment.validation.ts` (`create/updatePaymentMethodSchema`,
+  `reorderPaymentMethodsSchema`, plus the exported `manualMethodIsPayable`
+  refine + `PAYABLE_MESSAGE`) and `types/payment.ts` (`PaymentMethod`) — one
+  authoritative contract reused by the server writes and the admin forms.
+- **`server` shipping**: `services/shipping.service.ts` +
+  `controllers/shipping.controller.ts` + public `routes/shipping.route.ts`
+  (`GET /api/shipping/quote?city=`) + admin `routes/admin.shipping.route.ts`
+  (`GET/PATCH /settings`, `GET/POST /rules`, `PATCH/DELETE /rules/:id`).
+  `ShippingSettings` is a **singleton** (upserted via `findOneAndUpdate({}, …,
+  { upsert: true })`, created with the `Rs. 200` model default on first read);
+  per-city `ShippingRule` has a unique `city` index and CRUD (409 on
+  create/rename collision, 404 on missing). `resolveShippingCharge(city?)` is
+  the **sole authority**: an active city rule wins, else the store default (a
+  paused rule falls back), returning `{ city, charge, isDefault }`.
+- **`server` payments**: `services/paymentMethod.service.ts` +
+  `controllers/paymentMethod.controller.ts` + public
+  `routes/paymentMethod.route.ts` (`GET /api/payment-methods`, active only) +
+  admin `routes/admin.paymentMethod.route.ts` (`GET/POST /`,
+  `PATCH /reorder` declared **before** `/:id`, `GET/PATCH/DELETE /:id`).
+  **One config per type** (409 on duplicate); `type` is create-only and
+  **immutable** (absent from the update schema); manual methods must carry ≥1
+  payable detail, re-checked against the **merged** document on update (400).
+- `routes/index.ts`: `/shipping` + `/payment-methods` mounted public; the
+  admin routers added under the single existing `/api/admin` guard.
+- **`admin`**: `features/shipping/ShippingPage.tsx` (+ `ShippingRuleForm`) at
+  `/shipping` — a dirty-gated default-charge form (re-baselined via RHF
+  `reset(values)` after save) and a city-rules table with modal CRUD +
+  `ConfirmDialog`; `features/payments/PaymentMethodsPage.tsx` (+ form) at
+  `/payment-methods` — per-method cards, a new-method type select restricted
+  to not-yet-configured types (disabled with a note when all four exist), a
+  manual-only account fieldset behind the shared payable refine, read-only
+  immutable type on edit, up/down reorder with boundary disables, and QR
+  upload to Cloudinary folder `payment`; both wired into the sidebar and
+  router (behind `RequireAdmin`), with TanStack Query hooks in
+  `hooks/useShippingApi.ts` and `hooks/usePaymentMethodsApi.ts`.
+
+Architecture/implementation decisions made this phase:
+- **One payment method per type in v1** — a second method of an existing type
+  is refused (409); the admin edits the existing one instead. `type` defines
+  the method's verification semantics, so it is immutable after creation.
+- The **manual-payable rule lives once** in `packages/shared`
+  (`manualMethodIsPayable`) and is enforced in three places from that single
+  definition: the admin form, the create schema, and the service on update
+  (against the merged doc, since a PATCH may omit fields it doesn't touch).
+- **No free-shipping threshold** — the whole model is one default plus
+  per-city overrides. `weightKg` stays stored per variant for a future
+  courier API but is unused in the v1 charge.
+- The server is the **sole authority** on the shipping amount; the public
+  `/shipping/quote` is display-only and checkout will recompute it in Phase 7
+  (client-submitted totals are never trusted — CLAUDE.md §14).
+
+Verification performed: the static gate is green — `build:shared`, admin
+`typecheck`, `lint` (`--max-warnings=0`), and `build` (`tsc --noEmit` +
+`vite build`) all clean on 2026-08-21. Full **live E2E through the UI** against
+the compiled server + live MongoDB passed: shipping settings load, the
+singleton PATCH round-trip, city-rule create + duplicate-city 409 (toast) +
+edit + delete; payment-method create for COD (no payable fields) and a manual
+method, the payable-refine blocking an empty manual submit, the type select
+filtering out configured types (and the "all four configured" disable), reorder
+with boundary disables, the immutable-type edit, and delete. A minor admin bug
+found during E2E was fixed: the default-charge Save button stayed enabled after
+a save because RHF `isDirty` compared against a stale mount-time baseline —
+resolved by calling `reset(values)` after the mutation. **All E2E test data and
+the temporary credential-bridge files were removed** — no dummy data left
+behind (§1).
+
+Not built yet (per phase discipline): cart/checkout/order creation that
+consumes the shipping quote (Phase 7), the storefront that reads these
+endpoints (Phase 8), and the manual payment-**verification** flow — transaction
+ID + screenshot, admin verify/reject — which is Phase 10.
+
+---
+
+### Phase 7 — Cart & Checkout Backend
+**Status: COMPLETED — 2026-08-21**
+
+Server-only. Builds the step that turns a browsing session into an order: a
+server-authoritative cart-pricing endpoint and full order creation with
+atomic stock decrement, plus customer order read + self-cancel. The `Order`
+model (Phase 2) is snapshot-based; this phase *populates* it. There is
+deliberately **no Cart model** — the cart is stateless and client-owned.
+
+Created:
+- **`packages/shared`**: `utils/money.ts` (pure whole-PKR integer math —
+  `computeLineTotal`, `computeSubtotal`, `computeOrderTotal` =
+  `max(0, subtotal + shippingCharge − discountAmount)` — the same functions the
+  storefront reuses for display, so client/server math never drifts);
+  `validations/cart.validation.ts` (`cartLineSchema` — `quantity` int `1…99`;
+  `validateCartSchema` — `items` `1…50`, optional `city`);
+  `validations/order.validation.ts` (`shippingAddressInputSchema` — Pakistani
+  phone `.refine`+normalize, mirrors the Order snapshot fields exactly;
+  `createOrderSchema`; `orderListQuerySchema`; `cancelOrderSchema`);
+  `types/order.ts` (`Order`, `OrderItem`, `ShippingAddressSnapshot`,
+  `OrderStatusHistoryEntry`, and the cart-validate response types
+  `ValidatedCart`/`ValidatedCartLine`/`CartLineIssue`) — all re-exported from the
+  barrel. The authoritative contract reused by the server and, later, the
+  storefront.
+- **`server` cart**: `services/cart.service.ts` (`validateCart` — stateless,
+  re-prices every line from the DB, merges duplicate lines, flags problems
+  **per line** (`available`, `quantityAdjusted`, `issue`:
+  `unavailable`/`out_of_stock`/`limited_stock`/`null`) instead of `400`ing,
+  never reserves stock; returns `subtotal` of **available** lines only, a live
+  shipping quote, `estimatedTotal`, `hasUnavailableItems`/`hasAdjustments`) +
+  `controllers/cart.controller.ts` + `routes/cart.route.ts` →
+  `POST /api/cart/validate` (**public, guest-accessible**).
+- **`server` orders**: `services/order.service.ts` +
+  `controllers/order.controller.ts` (thin) + `routes/order.route.ts`
+  (`POST /api/orders`, `GET /api/orders`, `GET /api/orders/:id`,
+  `POST /api/orders/:id/cancel`) — every route `authenticate` +
+  `authorizeRoles('customer')` (auth required only at checkout, §2/§8). All
+  reads/cancels are **ownership-scoped** (a foreign order id → `404`, never leaks
+  existence).
+- `middleware/rateLimiters.ts`: added `checkoutLimiter` (10/min, applied inline
+  on `POST /orders`) — disabled under `NODE_ENV=test` (`skip`) so the E2E suite
+  is deterministic and re-runnable.
+- `routes/index.ts`: `/cart` + `/orders` mounted in the **public** block (not
+  under the `/api/admin` guard).
+- Docs: `DOCS/ORDERS.md` written full; `DOCS/INVENTORY.md` §3 flipped to
+  implemented (+ restock-on-cancel + code path); `DOCS/API_DOCUMENTATION.md`
+  Cart & Checkout section added + "Not yet built" trimmed;
+  `DOCS/ENVIRONMENT_VARIABLES.md` (`NODE_ENV` now includes `test`; replica-set
+  requirement note on `MONGO_URI`); `DOCS/TROUBLESHOOTING.md` #5 (transactions
+  need a replica set) + #6 (checkout `429` under test).
+
+Architecture/implementation decisions made this phase:
+- **Stateless cart, no Cart collection.** The client owns the cart
+  (localStorage) for guests and logged-in users alike; `POST /cart/validate` is
+  a pure re-pricing/availability function that stores nothing and reserves
+  nothing (§2, §13). The server price is simply authoritative — no server-side
+  "price changed" flag; the client compares the returned `unitPrice` to its
+  cached price.
+- **Checkout takes `paymentMethodId`, not a raw type string** — the service
+  looks it up (`404` missing / `400` inactive) and snapshots `method.type`, so
+  the client can't invent a method or its verification semantics.
+- **Atomic decrement inside one transaction** with a guarded conditional update
+  (`updateOne({ _id, stock: { $gte: qty } }, { $inc: { stock: -qty } }, { session })`):
+  a losing concurrent order sees `modifiedCount !== 1` → throws `409` → the whole
+  transaction rolls back, so oversell is impossible and nothing is
+  half-decremented. **No compensating-rollback fallback** — they run Atlas (a
+  replica set), so the requirement is documented rather than engineered around.
+- **Restock on customer cancel is in scope** — cancelling before `SHIPPED`
+  re-increments each line (`$inc: +qty`), the exact inverse of the creation
+  decrement, inside a transaction; cancel after `SHIPPED` is refused (`409`) and
+  touches no stock (§16, enforced server-side).
+- **Inline shipping address** snapshotted onto the order (saved-address CRUD is
+  Phase 9). **No discount engine** — `discountAmount` stays `0` (deals are
+  Phase 12). Duplicate variant lines are merged before validation.
+
+Verification performed — the static gate is green
+(`build:shared` → server `typecheck` → `lint --max-warnings=0` → `build`, all
+clean on 2026-08-21). Full **live E2E against the compiled server**
+(`node dist/server.js`, not `tsx`) + live Atlas MongoDB (transactions available)
+passed **61/61 ("ALL GREEN")**: cart validate happy path / over-quantity
+adjustment / inactive-and-zero-stock flagged (not a `400`); COD → `201`
+`PENDING` + stock decremented; manual method → `201` `VERIFICATION_PENDING` +
+decremented; empty / all-invalid cart → `400` with stock untouched; concurrent
+oversell of the last unit → exactly one `201` and one `409` with final stock `0`
+(never negative); ownership scoping (a second customer gets `404` for the
+first's order and sees none in their list; unauthenticated → `401`);
+cancel-before-ship → `200` + restock, re-cancel → `409`, and (after flipping an
+order to `SHIPPED` directly in the DB) cancel-after-ship → `409` with no
+restock. The temporary E2E harness was deleted after the run, the final
+committed codebase re-verified green (`dist/scripts` holds only `seedAdmin.js`),
+and the **DB left pristine** — only the real admin account remains, no dummy
+data (§1).
+
+Not built yet (per phase discipline): the storefront/cart UI (Phase 8), checkout
+UI + customer account + saved addresses (Phase 9), admin order management + the
+manual payment verify/reject flow (Phase 10), the tracking-timeline UI + reviews
+(Phase 11), deals/coupons affecting totals (Phase 12), and order emails
+(Phase 13).
+
+---
+
+### Phase 8 — Client Shopping Experience
+**Status: COMPLETED — 2026-08-22**
+
+Built the real customer storefront on top of the Phase 4/6/7 public API (the
+`client/` app was previously only the Phase-1 scaffold: one `Button`, a
+placeholder `StoreShell`, a `BootCheck` page, the axios + query-client
+singletons). Phase 8 ends at the cart with a "Proceed to Checkout" CTA;
+login/register, checkout, orders, account, and saved addresses are Phase 9. It
+is a **client-only** phase — no `packages/shared` changes and no new
+dependencies were needed (every type/util/schema already existed).
+
+Created:
+- **Foundation** (`client/src/lib/`, providers, config): `lib/http.ts` (typed
+  envelope unwrappers `apiGet<T>`/`apiPost<T>` returning `res.data.data`),
+  `lib/apiError.ts` (`normalizeApiError` → display message + field errors),
+  `lib/queryKeys.ts` (central factory: `categories`, `category(slug)`,
+  `products(query)`, `product(slug)`, `shippingQuote(city)`). Kept the single
+  existing `lib/axios.ts` (`withCredentials`) + `lib/queryClient.ts` — no
+  second axios instance. `App.tsx` wraps the router with `QueryClientProvider`
+  → `ToastProvider` → `CartProvider`. `index.html` gained the brand fonts
+  (Inter + Playfair Display) and favicon/OG pointed at the logo; the committed
+  `Dreamora Collection.png` was copied to `client/public/dreamora-logo.png`
+  (URL-safe name). The Phase-1 `BootCheck` route was removed. **No auth layer**
+  — every Phase-8 endpoint is public, so the 401-refresh interceptor +
+  `AuthContext` are deferred to Phase 9.
+- **Storefront component library** (`components/common/`, one definition each,
+  imported everywhere — storefront visual language, shared brand tokens):
+  Button, Container, Card, Price (`formatPKR` + struck `compareAtPrice` +
+  computed discount %), Badge (Sale / Low stock / Sold out — from real data),
+  QuantityStepper (bounded by stock), Input, Select, Skeleton, Spinner,
+  EmptyState, Pagination (over `PaginatedResult`), Drawer (framer-motion),
+  Logo, and a Toast system (`ToastProvider` + `useToast`, no third-party lib).
+- **Layout** (`components/layout/`): Navbar (logo → `/`, category nav from
+  `useCategories`, a search box → `/shop?search=`, a cart button with a live
+  item-count badge; responsive hamburger under `md`), Footer, FloatingCartButton,
+  WhatsAppButton (rendered **only** when `VITE_WHATSAPP_NUMBER` is configured —
+  never a hardcoded placeholder number), CartDrawer (framer-motion mini-cart),
+  and StoreShell (the real shell used as the router layout route).
+- **Cart state** (`features/cart/CartContext.tsx`): client-owned `useReducer` +
+  **localStorage** (key `dreamora_cart`) for guests and logged-in users alike;
+  never reserves stock (Phase 7 decision). Each line stores `variantId` +
+  `quantity` + a display snapshot (`productSlug`, `productName`, `image`,
+  `attributes`, `sku`, cached `unitPrice`) so the badge/mini-cart render with
+  no round-trip. Actions `addItem`/`setQty`/`removeItem`/`clear`; selectors
+  `items`/`itemCount`/cached `subtotal` (display-only).
+- **Hooks** (`hooks/`): `useCategories`, `useProducts(query)`, `useProduct(slug)`,
+  `useShippingQuote(city?)` (all `useQuery`, `keepPreviousData` for lists), and
+  `useValidateCart()` (`useMutation` → `POST /cart/validate`).
+- **Pages + routing** (`AppRouter.tsx` as a layout route with `errorElement`):
+  Home (real categories + newest products, a static on-brand hero — no
+  fabricated deals; the hero/announcement/deals backends are Phase 12); Shop at
+  `/shop` and `/shop/:categorySlug` (URL-search-param filters mapped to
+  `publicProductQuerySchema`: category/search/minPrice/maxPrice/sort/page, with
+  Pagination, loading Skeletons, and an EmptyState); ProductDetail at
+  `/product/:slug` (breadcrumb, gallery, Price, the dynamic VariantPicker,
+  QuantityStepper bounded by stock, Add-to-Cart, and the description / fabric /
+  what's-included / care sections); Cart at `/cart`; a `/checkout` placeholder;
+  and NotFound. Feature components in `components/product/`: ProductCard,
+  ProductGrid, ProductGallery, VariantPicker, ProductFilters.
+
+Architecture/implementation decisions made this phase:
+- **Server stays the sole authority on money and stock.** The client caches a
+  display snapshot (cart line prices, `startingPrice`) for instant render, but
+  every money/stock decision on the Cart page comes from `POST /cart/validate` —
+  the page surfaces the server's per-line verdict (price-updated by comparing
+  the cached `unitPrice` to the returned one, `quantityAdjusted`, and
+  `unavailable`), counts the subtotal from **available lines only**, and
+  **disables** "Proceed to Checkout" when nothing is purchasable. Client values
+  are display-only (§9/§13/§14).
+- **Dynamic variant resolution never invents a combination** (§12): the
+  ProductDetail page renders one selector per admin-defined `variantGroups[]`
+  and resolves the selection to a matching **active** `variants[]` entry by
+  comparing `attributes`. Combinations that don't exist are disabled;
+  combinations that exist but are out of stock are annotated "(sold out)"; a
+  single-variant product auto-selects. The frontend only ever selects among the
+  backend-defined, backend-validated variants.
+- **Storefront components are not shared with admin** (§5): the two apps have
+  different visual languages, so the storefront defines its own
+  `components/common/` primitives on the *same* brand tokens from
+  `@dreamora/shared` — framework-agnostic code (types, utils, schemas) is
+  shared once; presentational UI is shared once *per app*.
+- **No fabricated data on Home.** With the dynamic hero/announcement/deals
+  backends not built until Phase 12, the hero is static on-brand brand-promise
+  content — not a fake deal or dummy product (§1). Home renders only real
+  categories/products from the API.
+- **The `/checkout` CTA routes to an honest placeholder** rather than a dead
+  link, since the real checkout (auth + address + payment) is Phase 9.
+
+Verification performed: the static gate is green — `build:shared`, client
+`typecheck`, `lint` (`--max-warnings=0`), and `build` (`tsc --noEmit` +
+`vite build`) all clean on 2026-08-22. Full **live browser E2E** (preview
+tools) against the running server + live Atlas MongoDB on a **real** minimal
+seeded catalog (admin password read from `server/.env`, never on the command
+line): Home (real categories + products; logo/nav/footer + floating cart +
+WhatsApp present); Shop (category filter, search, sort, price range, pagination,
+and the empty state all driving the API — confirmed via `preview_network`);
+Product (the variant picker resolving to the correct active variant with
+price/stock updates, sold-out combos annotated, a struck `compareAtPrice` with
+a −18% badge, "Only 8 left"); Cart (`/cart/validate` reconciliation showing a
+price change + a quantity adjustment + an unavailable line at once, correct
+subtotal/shipping/estimated total, and the nothing-purchasable guard disabling
+checkout); the `/checkout` placeholder + NotFound; mobile (375px, no horizontal
+overflow) + desktop; console clean throughout. **All seeded test data was
+deleted afterward** (3 products + their variants, 2 categories) and the
+temporary seeding script was removed — the DB holds only the real admin account
+(no dummy data, §1).
+
+Not built yet (per phase discipline): login/register UI + customer `AuthContext`
++ 401-refresh interceptors, the checkout flow, My Orders/tracking, account, and
+saved addresses (Phase 9); admin order management + the manual payment
+verify/reject flow (Phase 10); reviews (Phase 11); dynamic hero/announcement
+bar/deals + real dashboard metrics (Phase 12); order emails (Phase 13); and
+SEO/perf/a11y hardening + bundle code-splitting (Phase 14).
 
 ---
 

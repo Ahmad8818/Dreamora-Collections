@@ -1,23 +1,28 @@
-import type { ReactNode } from 'react';
+import { Outlet } from 'react-router-dom';
+
+import { Navbar } from './Navbar';
+import { Footer } from './Footer';
+import { FloatingCartButton } from './FloatingCartButton';
+import { WhatsAppButton } from './WhatsAppButton';
+import { CartDrawer } from './CartDrawer';
 
 /**
- * Base layout shell for every storefront page (navbar + content + footer
- * placeholder). Full Navbar, floating cart, and WhatsApp button are built
- * in Phase 8 alongside the shopping pages — this is the structural
- * placeholder so routing has somewhere to render into.
+ * Storefront layout shell used as the router's layout route. Wraps every page
+ * with the sticky Navbar, the page `<Outlet/>`, the Footer, and the two fixed
+ * floating actions (cart + WhatsApp). The mini-cart drawer is mounted once here
+ * and driven by CartContext, so any Add-to-Cart anywhere opens the same drawer.
  */
-export function StoreShell({ children }: { children: ReactNode }) {
+export function StoreShell() {
   return (
-    <div className="min-h-screen flex flex-col">
-      <header className="border-b border-beige px-6 py-4">
-        <span className="font-display text-xl text-navy tracking-wide">
-          Dreamora <span className="text-gold">Collections</span>
-        </span>
-      </header>
-      <main className="flex-1 bg-ivory p-8">{children}</main>
-      <footer className="border-t border-beige px-6 py-4 text-xs text-charcoal/60">
-        © {new Date().getFullYear()} Dreamora Collections. Pakistan.
-      </footer>
+    <div className="flex min-h-screen flex-col bg-ivory">
+      <Navbar />
+      <main className="flex-1">
+        <Outlet />
+      </main>
+      <Footer />
+      <FloatingCartButton />
+      <WhatsAppButton />
+      <CartDrawer />
     </div>
   );
 }

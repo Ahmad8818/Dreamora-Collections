@@ -1,4 +1,10 @@
-import disposableDomains from 'disposable-email-domains';
+// The `disposable-email-domains` package's `main` points directly at its
+// `index.json`. Under pure Node ESM (production `node dist/server.js`) a JSON
+// import REQUIRES an explicit import attribute — without `with { type: 'json' }`
+// the compiled server crashes on boot with ERR_IMPORT_ATTRIBUTE_MISSING. The
+// dev runner (tsx/esbuild) is lenient and loads JSON without it, which is why
+// this only surfaces in the built artifact. Keep the attribute.
+import disposableDomains from 'disposable-email-domains' with { type: 'json' };
 
 const BLOCKED_DOMAINS = new Set(disposableDomains.map((d) => d.toLowerCase()));
 
