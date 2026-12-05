@@ -4,6 +4,26 @@ Production eCommerce platform for a Pakistani home-textile brand. Monorepo:
 `server` (Express API), `admin` (React admin panel), `client` (React
 storefront), `packages/shared` (shared types/constants/utils).
 
+![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
+![Express](https://img.shields.io/badge/Express-000000?style=for-the-badge&logo=express&logoColor=white)
+![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=for-the-badge&logo=mongodb&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)
+
+## Architecture
+
+```mermaid
+flowchart LR
+    C["Customer"] --> SF["Storefront<br/>client/"]
+    AD["Admin"] --> AP["Admin panel<br/>admin/"]
+    SF --> API["Express API<br/>server/"]
+    AP --> API
+    API --> DB[("MongoDB")]
+    SH["packages/shared<br/>types · constants · utils"] -.-> SF
+    SH -.-> API
+```
+
 See `CLAUDE.md` for the full architecture, business rules, and phase-by-phase
 status. See `DOCS/` for domain-specific documentation.
 
